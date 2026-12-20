@@ -1,0 +1,17 @@
+# Local microscopy data and generated reports
+/origin/*
+!/origin/.gitkeep
+/ai_mask/*
+!/ai_mask/.gitkeep
+/manual_mask/*
+!/manual_mask/.gitkeep
+/output/*
+!/output/.gitkeep
+
+# Raw inputs and ImageJ ROI files copied outside data directories
+*.[tT][iI][fF]
+*.[tT][iI][fF][fF]
+*.[rR][oO][iI]
+*.class
+.DS_Store
+Thumbs.db
