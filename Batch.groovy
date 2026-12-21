@@ -26,7 +26,7 @@ class Screen {
   mask.fill(roi)
   return mask
  }
- static String measure(File src,File input,File dir,Map<String,String> cfg){
+ static List measure(File src,File input,File dir,Map<String,String> cfg){
   int radius=cfg.radius.toInteger(),cut=cfg.cut.toInteger(),minRing=cfg.minRing.toInteger(),minArea=cfg.minArea.toInteger()
   double percent=cfg.percent.toDouble(),smooth=cfg.smooth.toDouble(),bg=cfg.background.toDouble(),threshold=cfg.threshold.toDouble(),prom=cfg.prominence.toDouble(),um=cfg.um.toDouble()
   if(!(radius>=1 && radius<=40 && cut>=1 && cut<=255 && percent>0 && percent<=100 && minRing>=1 && minArea>=0 && smooth>0 && bg>smooth && bg<=200 && threshold>=1 && threshold<=255 && prom>0 && prom<=255 && um>=0 && Double.isFinite(um))) throw new IllegalArgumentException('Invalid parameters')
@@ -45,7 +45,7 @@ class Screen {
   }
   if(area==0)throw new IOException('Empty mask')
   if(input.name.endsWith('.roi')){
-   save(mask,dir,'manual_mask.png')
+   save(mask,dir,'roi_mask.png')
    new File(dir,'source.roi').bytes=input.bytes
   }
   // A nonzero maximum in both channels is ambiguous. Never choose by brightness.
@@ -159,7 +159,7 @@ class Screen {
   // Uncertain nuclei count toward Total only. Density uses the entire ROI area.
   int classified=totals[2]+totals[3]
   double mm=area*um*um/1e6d
-  return [w,h,ch,area,rows.size()-1,totals[2],totals[3],totals[1],classified?fmt(100d*totals[2]/classified):'NA',um?fmt(mm):'NA',um && classified?fmt(totals[2]/mm):'NA',small,large,near,area==n?'FULL_MASK':classified?'SCREEN':'NO_CLASSIFIED'].join(',')
+  return [w,h,ch,area,rows.size()-1,totals[2],totals[3],totals[1],classified?fmt(100d*totals[2]/classified):'NA',um?fmt(mm):'NA',um && classified?fmt(totals[2]/mm):'NA',small,large,near,area==n?'FULL_MASK':classified?'SCREEN':'NO_CLASSIFIED']
  }
 }
 
@@ -171,16 +171,16 @@ def root=new File(folder.toString())
 def inputs=new File(root,'origin').listFiles().findAll{it.name==~/(?i).*\.tiff?/}.sort{it.name}
 def stem={it.name.replaceFirst(/(?i)\.tiff?$/,'')}
 def params=cli?args.toList().drop(1):[]
-boolean manual=params.remove((Object)'--manual')
+boolean useRoi=params.remove((Object)'--roi_mask')
 def one=params?params[0]:''
 if(!cli){
  def dialog=new ij.gui.GenericDialog('Cell screening')
- dialog.addChoice('Mode',['AI Mask (PNG)','Manual ROI (.roi)'] as String[],'AI Mask (PNG)')
+ dialog.addChoice('Mode',['PNG Mask (PNG)','ROI Mask (.roi)'] as String[],'PNG Mask (PNG)')
  dialog.addChoice('Image',(['ALL']+inputs.collect(stem)) as String[],'ALL')
  dialog.addStringField('Override (key=value key=value)','',40)
  dialog.showDialog()
  if(dialog.wasCanceled())return
- manual=dialog.getNextChoiceIndex()==1
+ useRoi=dialog.getNextChoiceIndex()==1
  one=dialog.nextChoice
  if(one=='ALL')one=''
  binding.setVariable('changes',dialog.nextString)
@@ -197,7 +197,7 @@ override.tokenize().each{part->
 }
 def jobs=inputs.findAll{!one || stem(it)==one || it.name==one}
 if(!jobs)throw new IllegalArgumentException("No TIFF matched: "+one)
-def mode=manual?'manual':'ai'
+def mode=useRoi?'roi_mask':'png_mask'
 def out=new File(root,'output/'+new java.text.SimpleDateFormat('yyyyMMdd_HHmmss_SSS').format(new Date())+'_'+mode+(one?'_single':'_batch'))
 if(!out.mkdirs())throw new IOException(out.path)
 new File(out,'settings.properties').bytes=new File(root,'settings.properties').bytes
@@ -211,15 +211,17 @@ def quote={v->'"'+v.toString().replace('"','""')+'"'}
 for(file in jobs){
  def id=stem(file)
  def marker=id.toLowerCase().tokenize('_').find{it in ['cd3','cd11c','ly6g']}?:'other'
- def mask=new File(root,manual?'manual_mask/'+id+'.roi':'ai_mask/'+id+'.png')
- if(manual && !one && !mask.isFile()){
-  log << "SKIP $id missing manual ROI\n"
+ def mask=new File(root,mode+'/'+id+(useRoi?'.roi':'.png'))
+ if(useRoi && !one && !mask.isFile()){
+  log << "SKIP $id missing $mask\n"
   skipped++
   continue
  }
  // Resolve each key independently. Per-run overrides are applied last.
  def cfg=keys.collectEntries{k->[(k):settings[id+'.'+k]?:settings[marker+'.'+k]?:settings[k]]}
  cfg.putAll(edit)
+ def values=keys.collect{k->cfg[k]}
+ log << "PARAMS\t$id\t"+keys.collect{k->"$k=${cfg[k]}"}.join(' ')+'\n'
  try{
   if(!mask.isFile())throw new IOException("Missing input: $mask")
   // Compare both files within this run. Report duplicates without suppressing results.
@@ -228,11 +230,11 @@ for(file in jobs){
   def dir=new File(out,id)
   if(!dir.mkdir())throw new IOException('Duplicate stem or folder error')
   def result=Screen.measure(file,mask,dir,cfg)
-  csv << [quote(id),marker,quote(dup),result,cfg.values().join(','),mode].join(',')+'\n'
+  csv << [quote(id),marker,quote(dup),result.join(','),values.join(','),mode].join(',')+'\n'
   seen[sig]=seen[sig]?:id
   ok++
-  log << "OK \t$id\t$sig\n"
-  println "OK $id $result"
+  log << "OK \t$id\t$sig\tactual_channel=${result[2]}\n"
+  println "OK $id ${result.join(',')}"
  }catch(Exception e){
   log << "ERROR $id $e\n"
   e.printStackTrace()

@@ -1,6 +1,6 @@
 # Fiji 荧光细胞计数工具
 
-从 RGB 荧光切片中统计指定区域（ROI）内的细胞核数、阳性候选数和阳性率。可读取已有的 AI 二值掩膜或 ImageJ 手绘选区，批量处理或单图重跑。每次运行独立保存结果、参数和可回查的核周选区。
+从 RGB 荧光切片中统计指定区域（ROI）内的细胞核数、阳性候选数和阳性率。可读取已有的 PNG 二值掩膜或 ImageJ 面积选区，批量处理或单图重跑。每次运行独立保存结果、参数和可回查的核周选区。
 
 [快速开始](#快速开始) · [结果判读](#结果判读) · [处理流程与原理](PROCESSING.md) · [调参手册](TUNING.md) · [开发计划](TODO.md)
 
@@ -15,11 +15,11 @@
 | 位置示例 | 输入要求 |
 | --- | --- |
 | `origin/sample_cd3_01.tif` | 单平面 24 位 RGB TIFF，支持 .tif 和 .tiff。请先将堆栈或多通道原始数据按实验记录转换为合适的 RGB 图像 |
-| `ai_mask/sample_cd3_01.png` | AI 模式。与原图同尺寸、同方向的 8 位灰度 PNG。白色 255 纳入，黑色 0 排除，多个白区合并统计 |
-| `manual_mask/sample_cd3_01.roi` | 手动模式。与原图同坐标的 ImageJ 面积 ROI，每张图一个文件，可包含多个子区域 |
+| `png_mask/sample_cd3_01.png` | PNG 模式。与原图同尺寸、同方向的 8 位灰度 PNG。白色 255 纳入，黑色 0 排除，多个白区合并统计 |
+| `roi_mask/sample_cd3_01.roi` | ROI 模式。与原图同坐标的 ImageJ 面积 ROI，每张图一个文件，可包含多个子区域 |
 | `output/` | 自动创建各次运行的子目录，请确保可写 |
 
-两种选区只需准备一种。脚本按 `origin/` 顶层文件的主名配对，不递归。请避免同名的 .tif 和 .tiff 共存。AI 模式读取已有 PNG，生成掩膜的模型由用户自行选择。
+两种选区只需准备一种。脚本按 `origin/` 顶层文件的主名配对，不递归。请避免同名的 .tif 和 .tiff 共存。PNG 掩膜可由任意工具生成。升级已有项目时，将原有的 PNG 和 ROI 文件分别放入 `png_mask/` 和 `roi_mask/`。历史输出无需改名。
 
 **保存手绘选区**　在 Fiji 打开原始 TIFF，用多边形或自由手绘工具圈出闭合区域，按 T 加入 ROI Manager。只选中该条目，通过 More → Save 保存同名 .roi。不要对绘图用的原图重采样或裁剪。点、线、空选区及越界选区无法用于统计。
 
@@ -27,25 +27,25 @@
 
 1. 打开 File → New → Script，在脚本编辑器中通过 File → Open 打开 `Batch.groovy`，语言选 Groovy，点击 Run。
 2. 在目录选择框选中包含 `origin/` 和 `settings.properties` 的项目根目录。
-3. 在 Mode 选默认的 **AI Mask (PNG)** 或 **Manual ROI (.roi)**。Image 先选一张图，Override 留空，确认运行。
-4. 打开新生成的 `output/<时间戳>_<ai或manual>_<single或batch>/`，按下文复核。确认参数后再选 ALL 运行整批。
+3. 在 Mode 选默认的 **PNG Mask (PNG)** 或 **ROI Mask (.roi)**。Image 先选一张图，Override 留空，确认运行。
+4. 打开新生成的 `output/<时间戳>_<png_mask或roi_mask>_<single或batch>/`，按下文复核。确认参数后再选 ALL 运行整批。
 
-手动批量模式会跳过缺少 ROI 的图并记为 SKIP。手动单图缺少 ROI 或 AI 模式缺少 PNG 会记为 ERROR。两种模式不会互相回退。
+ROI 批量模式会跳过缺少 ROI 的图并记为 SKIP。ROI 单图缺少 ROI 或 PNG 模式缺少 PNG 会记为 ERROR。两种模式不会互相回退。
 
 ### 3. 可选的 Windows 命令行
 
 在项目根目录打开 PowerShell。[Run.ps1](Run.ps1) 调用 PATH 中的 Java 和 Fiji 自带的 ImageJ、Groovy JAR。可用 `java -version` 检查 Java。本项目测试环境为 Java 21、ImageJ 1.54p、Groovy 4.0.23。若 Fiji 安装位置与脚本默认值不同，每次调用时加上 `-Fiji` 并指向含 jars 的目录。
 
 ```powershell
-# AI 单图。将示例路径和图片主名替换为本机值
-.\Run.ps1 -Fiji 'C:\Fiji.app' -Image sample_cd3_01
+# PNG 单图。将示例路径和图片主名替换为本机值
+.\Run.ps1 -Mode png_mask -Fiji 'C:\Fiji.app' -Image sample_cd3_01
 
 # 使用脚本默认的 Fiji 路径，分别运行两种批量模式
 .\Run.ps1
-.\Run.ps1 -Mode Manual
+.\Run.ps1 -Mode roi_mask
 
 # 只重跑一张手绘 ROI 图片，临时修改峰显著度
-.\Run.ps1 -Mode Manual -Image sample_cd3_01 -Override 'prominence=7'
+.\Run.ps1 -Mode roi_mask -Image sample_cd3_01 -Override 'prominence=7'
 ```
 
 ## 参数设置
@@ -64,7 +64,7 @@ sample_cd3_01.prominence=7
 | 分割蓝色细胞核 | `smooth=3`、`background=16`、`threshold=5`、`prominence=9`、`minArea=100` |
 | 测量核周荧光 | `channel=auto`、`radius=6`、`minRing=50` |
 | 判断阳性 | `cut=80`、`percent=20` |
-| 空间标定 | `um=0`，未知时保留 0 |
+| 空间标定 | `um=0.5`，单图例外见配置文件，未知时设为 0 |
 
 Fiji 的 Override 支持空格分隔，如 `smooth=3 prominence=7`。PowerShell 的 -Override 只用于单图，多项写成 `-Override 'smooth=3','prominence=7'`。单图结果独立保存，不自动替换历史汇总。要复现整批结果，将验证过的例外写入根目录配置后重新运行。详见[逐项调参和常见问题](TUNING.md)。
 
@@ -74,14 +74,14 @@ Fiji 的 Override 支持空格分隔，如 `smooth=3 prominence=7`。PowerShell 
 
 | 文件 | 用途 |
 | --- | --- |
-| `run.log` | 查看完成、跳过及错误数量，定位具体图片和失败原因 |
-| `summary.csv` | 每张成功图片一行。包含图像尺寸、标记物、实际通道 Channel、选区来源 ROI_mode 和实际参数 cfg_* |
-| `settings.properties` | 运行时根配置快照。临时覆盖值请查汇总表 |
+| `run.log` | 每张进入分析的图片都有一行 `PARAMS`，列出合并配置和临时覆盖后的全部参数。`OK` 行的 `actual_channel` 为实际测量通道。`SKIP` 和 `ERROR` 行说明跳过或失败原因 |
+| `summary.csv` | 每张成功图片一行。包含图像尺寸、标记物、实际通道 Channel、选区来源 `ROI_mode`（`png_mask` 或 `roi_mask`）和实际参数 `cfg_*` |
+| `settings.properties` | 运行时根配置快照。临时覆盖值请查 `run.log` 或 `summary.csv` |
 | `<图片主名>/roi.png` | 缩略预览。白线为选区边界，先检查是否错位 |
 | `overlay.png` | 原尺寸核轮廓。黄色为阳性候选，青色为阴性，橙色为待定，白色为选区边界 |
 | `nuclei.png`、`positive.png` | 全尺寸二值图，分别显示所有纳入核及其中的阳性候选核 |
 | `cells.csv`、`rings.zip` | 逐核位置、面积、信号、分类及对应的核周测量选区。核周面积为零时没有对应 ROI |
-| `source.roi`、`manual_mask.png` | 仅手动模式保存的选区副本及其全尺寸二值掩膜 |
+| `source.roi`、`roi_mask.png` | 仅ROI 模式保存的选区副本及其全尺寸二值掩膜 |
 
 ### 核心指标
 

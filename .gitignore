@@ -1,10 +1,10 @@
 # Local microscopy data and generated reports
 /origin/*
 !/origin/.gitkeep
-/ai_mask/*
-!/ai_mask/.gitkeep
-/manual_mask/*
-!/manual_mask/.gitkeep
+/png_mask/*
+!/png_mask/.gitkeep
+/roi_mask/*
+!/roi_mask/.gitkeep
 /output/*
 !/output/.gitkeep
 
